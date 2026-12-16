@@ -322,6 +322,9 @@ body::before {
   font-family: var(--display); font-weight: 800; text-transform: uppercase;
   font-size: clamp(36px, 11vw, 50px); line-height: .95; margin-top: 8px; overflow-wrap: anywhere;
 }
+.d-modes { margin: 18px 16px 0; }
+.d-modes button { height: 52px; }
+.ex-pr-pot { color: var(--dim); font-size: 11px; margin-top: 4px; white-space: nowrap; }
 .d-type { margin-top: 8px; font-size: 13px; font-weight: 600; color: var(--muted); }
 
 .pr-card {

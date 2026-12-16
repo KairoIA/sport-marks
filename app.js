@@ -3,7 +3,7 @@
   /* ═════════════ Constantes ═════════════ */
   const KEY = 'sportmarks_v1';
   const KEY_INSTALL = 'sportmarks_install_oculto';
-  const VERSION = '1.1';
+  const VERSION = '1.2';
   const PALETTE = ['#FF5A36', '#FFB020', '#D4FF3A', '#3DDC97', '#36C2FF', '#6C8CFF', '#B78BFF', '#FF5FA2'];
   const NO_CAT = { id: null, name: 'Sin categoría', color: '#8C92A1' };
   const TYPES = {
@@ -13,6 +13,10 @@
     distancia: { label: 'Distancia',    hint: 'Carrera, remo…' },
     otro:      { label: 'Otra medida',  hint: 'Salto (cm), kcal, nivel…' },
   };
+  // Los ejercicios de peso llevan dos récords aparte: fuerza máxima y potencia (v1.2, petición de Juan)
+  const MODES = { fuerza: 'Fuerza máxima', potencia: 'Potencia' };
+  const hasModes = ex => ex.type === 'peso';
+  const modeOf = m => m.mode === 'potencia' ? 'potencia' : 'fuerza';
   const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
   const DAYS = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
   const MONTHS_LONG = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
@@ -100,6 +104,7 @@
               id: String(m.id), date: m.date, ts: finite(m.ts) || 0,
               kg: finite(m.kg), reps: finite(m.reps), secs: finite(m.secs), val: finite(m.val),
               note: typeof m.note === 'string' ? m.note.slice(0, 200) : '',
+              ...(e.type === 'peso' ? { mode: modeOf(m) } : {}),
             })),
         })),
       // Peso corporal: un registro por día (las copias de la v1.0 no lo traen)
@@ -146,8 +151,10 @@
     for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] > y[i];
     return false;
   }
-  function analyze(ex) {
-    const list = [...ex.marks].sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts);
+  // Con mode, solo las marcas de ese tipo (fuerza máxima o potencia), cada uno con su récord
+  function analyze(ex, mode = null) {
+    const marks = mode && hasModes(ex) ? ex.marks.filter(m => modeOf(m) === mode) : ex.marks;
+    const list = [...marks].sort((a, b) => a.date.localeCompare(b.date) || a.ts - b.ts);
     let best = null;
     const beat = new Set(); // marcas que superaron el récord anterior
     for (const m of list) {
@@ -203,7 +210,9 @@
       const a = analyze(ex);
       analyses.set(ex.id, a);
       marks += ex.marks.length;
-      beaten += a.beat.size;
+      beaten += hasModes(ex)
+        ? Object.keys(MODES).reduce((n, k) => n + analyze(ex, k).beat.size, 0)
+        : a.beat.size;
     }
     $('#stats').innerHTML = `
       <div class="stat"><b>${state.exercises.length}</b><span>Ejercicios</span></div>
@@ -256,13 +265,22 @@
     const c = getCat(ex.cat);
     let right, sub;
     if (a.best) {
-      const p = parts(ex, a.best);
+      // En peso: el récord grande es el de fuerza máxima; el de potencia va debajo si lo hay
+      let main = a.best, label = 'Récord', extra = '';
+      if (hasModes(ex)) {
+        const bf = analyze(ex, 'fuerza').best, bp = analyze(ex, 'potencia').best;
+        main = bf || bp;
+        if (bf && bp) { label = 'Fuerza máx.'; extra = `<span class="ex-pr-sub ex-pr-pot">Potencia ${esc(markText(ex, bp))}</span>`; }
+        else if (bp) label = 'Potencia';
+      }
+      const p = parts(ex, main);
       right = `<div class="ex-pr">
-          <span class="ex-pr-label">${icon('crown')}Récord</span>
+          <span class="ex-pr-label">${icon('crown')}${label}</span>
           <span class="ex-pr-val">${esc(p.n)}<small>${esc(p.u)}</small></span>
           ${p.x ? `<span class="ex-pr-sub">${p.x} reps</span>` : ''}
+          ${extra}
         </div>`;
-      sub = `${esc(markText(ex, a.last))} · ${relDate(a.last.date)}`;
+      sub = `${esc(markText(ex, a.last))}${hasModes(ex) && modeOf(a.last) === 'potencia' ? ' (potencia)' : ''} · ${relDate(a.last.date)}`;
     } else {
       right = `<div class="ex-empty"><span>${icon('plus')}</span>Sin marcas</div>`;
       sub = esc(TYPES[ex.type].label);
@@ -290,11 +308,14 @@
 
   /* ═════════════ Detalle de ejercicio ═════════════ */
   let currentId = null;
+  let detailMode = 'fuerza'; // en peso: qué récord e historial se ve (fuerza máxima o potencia)
 
   function renderDetail() {
     const ex = getEx(currentId);
     if (!ex) return;
-    const c = getCat(ex.cat), a = analyze(ex);
+    const modes = hasModes(ex);
+    const c = getCat(ex.cat), a = analyze(ex, modes ? detailMode : null);
+    const count = a.list.length;
     const el = $('#detail');
     el.style.setProperty('--c', c.color);
     el.style.setProperty('--cr', hexRgb(c.color));
@@ -303,15 +324,15 @@
     let pr;
     if (a.best) {
       const p = parts(ex, a.best);
-      pr = `<span class="pr-label">${icon('crown')}Récord personal</span>
+      pr = `<span class="pr-label">${icon('crown')}${modes ? `Récord · ${MODES[detailMode]}` : 'Récord personal'}</span>
         <div class="pr-main">
           <span class="pr-num"${p.n.length > 5 ? ' style="font-size:62px"' : ''}>${esc(p.n)}</span><span class="pr-unit">${esc(p.u)}</span>
           ${p.x ? `<span class="pr-extra">${p.x} <span class="pr-unit">reps</span></span>` : ''}
         </div>
         <p class="pr-date">${a.best.date === todayISO() ? 'Conseguido hoy' : `Conseguido el ${fmtDate(a.best.date, true)}`}</p>`;
     } else {
-      pr = `<span class="pr-label">${icon('crown')}Récord personal</span>
-        <p class="pr-none">Aún sin marcas</p>
+      pr = `<span class="pr-label">${icon('crown')}${modes ? `Récord · ${MODES[detailMode]}` : 'Récord personal'}</span>
+        <p class="pr-none">${modes ? `Sin marcas de ${detailMode === 'fuerza' ? 'fuerza máxima' : 'potencia'}` : 'Aún sin marcas'}</p>
         <p class="pr-date">Apunta la primera y empieza a batirla.</p>`;
     }
 
@@ -343,20 +364,26 @@
         <h2 class="d-name">${esc(ex.name)}</h2>
         <p class="d-type">${esc(typeText(ex))}</p>
       </div>
+      ${modes ? `<div class="seg d-modes">${Object.entries(MODES).map(([k, l]) =>
+        `<button type="button" class="${detailMode === k ? 'on' : ''}" data-dmode="${k}">${l}<small>${(n => `${n} ${n === 1 ? 'marca' : 'marcas'}`)(analyze(ex, k).list.length)}</small></button>`).join('')}</div>` : ''}
       <div class="pr-card"><svg class="bg-crown"><use href="#i-crown"/></svg>${pr}</div>
       <div class="d-stats">
-        <div class="stat"><b>${ex.marks.length}</b><span>Marcas</span></div>
+        <div class="stat"><b>${count}</b><span>Marcas</span></div>
         <div class="stat"><b class="${prog ? 'up' : ''}">${prog ? esc(prog) : '—'}</b><span>Progreso</span></div>
         <div class="stat"><b>${a.first ? sinceText(a.first.date) : '—'}</b><span>Desde</span></div>
       </div>
       <div class="d-cta"><button class="btn btn-primary" data-act="new-mark">${icon('plus')}Nueva marca</button></div>
-      <div class="sec-title"><span>Historial</span><span>${ex.marks.length ? `${ex.marks.length} ${ex.marks.length === 1 ? 'marca' : 'marcas'}` : ''}</span></div>
+      <div class="sec-title"><span>Historial${modes ? ` · ${MODES[detailMode]}` : ''}</span><span>${count ? `${count} ${count === 1 ? 'marca' : 'marcas'}` : ''}</span></div>
       <ul class="marks">${rows || '<li class="marks-empty">Aquí aparecerán tus marcas</li>'}</ul>`;
   }
 
   function openDetail(id) {
     const el = $('#detail');
-    if (currentId !== id) el.scrollTop = 0;
+    if (currentId !== id) {
+      el.scrollTop = 0;
+      const last = analyze(getEx(id)).last; // se abre en el tipo de la última marca
+      detailMode = last ? modeOf(last) : 'fuerza';
+    }
     currentId = id;
     renderDetail();
     el.classList.add('open');
@@ -624,12 +651,18 @@
     const ex = getEx(exId);
     if (!ex) return;
     const mark = markId ? ex.marks.find(m => m.id === markId) : null;
-    const a = analyze(ex);
-    const base = mark || a.last; // una marca nueva parte de la última para ir más rápido
+    const modes = hasModes(ex);
+    let mode = mark ? modeOf(mark) : detailMode; // fuerza máxima o potencia (solo en peso)
+    const sameMode = m => !modes || modeOf(m) === mode;
+    let a = analyze(ex, modes ? mode : null);
+    const base = mark || a.last; // una marca nueva parte de la última (del mismo tipo) para ir más rápido
 
     let fields = '';
     if (ex.type === 'peso') {
-      fields = stepper('mKg', 'Peso <em>kg</em>', inputNum(base ? base.kg : null), 2.5)
+      fields = `<div class="field"><span class="lbl">Tipo de marca</span>
+          <div class="seg" id="mMode">${Object.entries(MODES).map(([k, l]) =>
+            `<button type="button" class="${mode === k ? 'on' : ''}" data-mode="${k}">${l}</button>`).join('')}</div></div>`
+        + stepper('mKg', 'Peso <em>kg</em>', inputNum(base ? base.kg : null), 2.5)
         + stepper('mReps', 'Repeticiones', base && base.reps ? base.reps : '', 1, 'numeric');
     } else if (ex.type === 'reps') {
       fields = stepper('mReps', 'Repeticiones', base ? base.reps : '', 1, 'numeric');
@@ -688,7 +721,7 @@
       const box = b.querySelector('#mPrev');
       if (!data) { box.className = 'preview'; box.innerHTML = '<span>Marca</span><b>—</b>'; return; }
       const cand = { ...data, id: mark ? mark.id : '_', date: '', ts: 0 };
-      const others = ex.marks.filter(m => !mark || m.id !== mark.id);
+      const others = ex.marks.filter(m => (!mark || m.id !== mark.id) && sameMode(m));
       const rival = others.reduce((best, m) => (!best || better(ex, m, best)) ? m : best, null);
       const isPR = rival && better(ex, cand, rival);
       box.className = 'preview' + (isPR ? ' pr' : '');
@@ -696,15 +729,30 @@
     }
     preview();
 
-    b.addEventListener('input', preview);
-    bindSteppers(b, preview);
+    let touched = false; // si aún no ha tocado peso/reps, al cambiar de tipo se rellenan con la última de ese tipo
+    b.addEventListener('input', () => { touched = true; preview(); });
+    bindSteppers(b, () => { touched = true; preview(); });
+
+    if (modes) b.querySelector('#mMode').addEventListener('click', e => {
+      const t = e.target.closest('[data-mode]');
+      if (!t || t.dataset.mode === mode) return;
+      mode = t.dataset.mode;
+      a = analyze(ex, mode);
+      b.querySelectorAll('#mMode [data-mode]').forEach(x => x.classList.toggle('on', x.dataset.mode === mode));
+      if (!mark && !touched) {
+        b.querySelector('#mKg').value = inputNum(a.last ? a.last.kg : null);
+        b.querySelector('#mReps').value = a.last && a.last.reps ? a.last.reps : '';
+      }
+      preview();
+    });
 
     b.querySelector('#mSave').onclick = () => {
       const data = read();
       if (!data) { toast('Revisa la marca: falta algún dato'); return; }
       const date = b.querySelector('#mDate').value || todayISO();
       const note = b.querySelector('#mNote').value.trim();
-      const clean = { kg: null, reps: null, secs: null, val: null, ...data };
+      const clean = { kg: null, reps: null, secs: null, val: null, ...data, ...(modes ? { mode } : {}) };
+      if (modes) detailMode = mode; // el detalle enseña el tipo que se acaba de apuntar
 
       if (mark) {
         Object.assign(mark, clean, { date, note });
@@ -718,7 +766,7 @@
       save(); closeSheet(); renderDetail(); renderHome();
       if (prevBest && better(ex, created, prevBest)) {
         celebrate();
-        toast(`¡Nuevo récord! ${markText(ex, created)}`, { pr: true, ms: 3600 });
+        toast(`¡Nuevo récord${modes ? ` de ${mode === 'fuerza' ? 'fuerza máxima' : 'potencia'}` : ''}! ${markText(ex, created)}`, { pr: true, ms: 3600 });
       } else {
         toast(prevBest ? 'Marca guardada' : 'Primera marca guardada');
       }
@@ -1197,6 +1245,8 @@
       if (act.dataset.act === 'new-mark') markForm(currentId);
       return;
     }
+    const dm = e.target.closest('[data-dmode]');
+    if (dm) { detailMode = dm.dataset.dmode; renderDetail(); return; }
     const m = e.target.closest('[data-mark]');
     if (m) markForm(currentId, m.dataset.mark);
   });

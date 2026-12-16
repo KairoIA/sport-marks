@@ -4,10 +4,12 @@ PWA para apuntar ejercicios y marcas personales. El usuario crea sus propios eje
 
 **En vivo:** https://kairoia.github.io/sport-marks/
 
-## Qué hace (v1.1)
+## Qué hace (v1.2)
 Dos páginas que se pasan deslizando o con la barra inferior: **Marcas** y **Peso**.
 
 **Peso (v1.1, 24-sep-2026):** calendario mensual (lunes primero) donde se toca un día y se apunta el peso en kg (un registro por día, sin días futuros). Debajo, gráfica de línea con eje de fechas real, rangos 1M/3M/6M/1A/Todo y lectura del peso al tocar o arrastrar sobre ella. Arriba: peso actual, cambio desde el primer registro y días apuntados.
+
+**Fuerza máxima y potencia (v1.2, 16-dic-2026, lo pidió Juan):** en los ejercicios de peso × reps cada marca se apunta como «Fuerza máxima» o «Potencia», y cada tipo lleva su propio récord, progreso e historial. En el detalle se cambia de uno a otro con un selector; en la lista sale el récord de fuerza máxima y, debajo, el de potencia. Las marcas de antes cuentan como fuerza máxima.
 
 **Marcas (v1.0):**
 - Ejercicios editables con categoría (Fuerza, Calistenia, Cardio y Movilidad, todas editables) y tipo de medida:
@@ -30,8 +32,8 @@ Dos páginas que se pasan deslizando o con la barra inferior: **Marcas** y **Pes
 
 ## Datos
 `localStorage`, clave `sportmarks_v1`, guardados solo en el dispositivo:
-`{ v, name, lastBackup, categories:[{id,name,color}], exercises:[{id,name,cat,type,unit,dir,created,marks:[{id,date,ts,kg,reps,secs,val,note}]}], weights:[{date,kg}] }`.
-`weights` llegó en la v1.1; los datos y copias de la v1.0 se abren igual (sin peso).
+`{ v, name, lastBackup, categories:[{id,name,color}], exercises:[{id,name,cat,type,unit,dir,created,marks:[{id,date,ts,kg,reps,secs,val,note,mode}]}], weights:[{date,kg}] }`.
+`mode` (`fuerza`/`potencia`, solo en peso) llegó en la v1.2; sin él cuenta como `fuerza`. `weights` llegó en la v1.1; los datos y copias de la v1.0 se abren igual (sin peso).
 Las marcas llevan fecha, así que una gráfica de progreso puede salir de aquí sin migrar nada.
 
 ## Probar en local
